@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cubo 3D — Three.js</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      background: #0a0a0f;
+      overflow: hidden;
+      font-family: 'Courier New', monospace;
+    }
+
+    #canvas-container {
+      width: 100vw;
+      height: 100vh;
+      position: relative;
+    }
+
+    canvas {
+      display: block;
+    }
+
+    /* HUD overlay */
+    #hud {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    #title {
+      position: absolute;
+      top: 32px;
+      left: 40px;
+      color: #ffffff;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+    }
+
+    #title h1 {
+      font-size: 11px;
+      font-weight: 400;
+      color: #666;
+      margin-bottom: 6px;
+    }
+
+    #title h2 {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: 0.3em;
+      background: linear-gradient(135deg, #fff 0%, #88aaff 60%, #ff88cc 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    #controls-hint {
+      position: absolute;
+      bottom: 36px;
+      left: 40px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .hint-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      color: #555;
+      font-size: 10px;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+    }
+
+    .hint-key {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      background: rgba(255,255,255,0.05);
+      border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 4px;
+      padding: 3px 8px;
+      font-size: 9px;
+      color: #888;
+      min-width: 60px;
+    }
+
+    #info-panel {
+      position: absolute;
+      top: 32px;
+      right: 40px;
+      text-align: right;
+      color: #333;
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      line-height: 2;
+    }
+
+    #info-panel span {
+      color: #666;
+    }
+
+    .corner-tl, .corner-tr, .corner-bl, .corner-br {
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      opacity: 0.25;
+    }
+
+    .corner-tl { top: 20px; left: 20px; border-top: 1px solid #fff; border-left: 1px solid #fff; }
+    .corner-tr { top: 20px; right: 20px; border-top: 1px solid #fff; border-right: 1px solid #fff; }
+    .corner-bl { bottom: 20px; left: 20px; border-bottom: 1px solid #fff; border-left: 1px solid #fff; }
+    .corner-br { bottom: 20px; right: 20px; border-bottom: 1px solid #fff; border-right: 1px solid #fff; }
+
+    #loading {
+      position: fixed;
+      inset: 0;
+      background: #0a0a0f;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      transition: opacity 0.8s ease;
+    }
+
+    #loading.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .loader-text {
+      color: #333;
+      font-size: 11px;
+      letter-spacing: 0.4em;
+      text-transform: uppercase;
+      animation: pulse 1.5s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 0.3; }
+      50% { opacity: 1; }
+    }
+  </style>
+</head>
+<body>
+
+<div id="loading">
+  <p class="loader-text">Inicializando</p>
+</div>
+
+<div id="canvas-container"></div>
+
+<div id="hud">
+  <div class="corner-tl"></div>
+  <div class="corner-tr"></div>
+  <div class="corner-bl"></div>
+  <div class="corner-br"></div>
+
+  <div id="title">
+    <h1>Three.js — Cena 3D</h1>
+    <h2>Cubo Interativo</h2>
+  </div>
+
+  <div id="info-panel">
+    <div>CÂMERA <span>Perspectiva</span></div>
+    <div>FOV <span>75°</span></div>
+    <div>GEOMETRIA <span>BoxGeometry</span></div>
+  </div>
+
+  <div id="controls-hint">
+    <div class="hint-item">
+      <span class="hint-key">Arrastar</span>
+      <span>Rotacionar câmera</span>
+    </div>
+    <div class="hint-item">
+      <span class="hint-key">Scroll</span>
+      <span>Zoom</span>
+    </div>
+    <div class="hint-item">
+      <span class="hint-key">W A S D</span>
+      <span>Mover câmera</span>
+    </div>
+  </div>
+</div>
+
+<!-- Three.js via CDN -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+<script>
+  // ─────────────────────────────────────────
+  //  1. CENA
+  // ─────────────────────────────────────────
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xf2ede6); // sala clara / bege quente
+  scene.fog = new THREE.Fog(0xf2ede6, 18, 40);
+
+  // ─────────────────────────────────────────
+  //  2. CÂMERA PERSPECTIVA
+  // ─────────────────────────────────────────
+  const camera = new THREE.PerspectiveCamera(
+    60,
+    window.innerWidth / window.innerHeight,
+    0.1,
+    100
+  );
+  camera.position.set(4, 4, 7);
+  camera.lookAt(0, 1.5, 0);
+
+  // ─────────────────────────────────────────
+  //  3. RENDERIZADOR
+  // ─────────────────────────────────────────
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+  renderer.physicallyCorrectLights = true;
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+  // ─────────────────────────────────────────
+  //  4. ILUMINAÇÃO — sala clara e natural
+  // ─────────────────────────────────────────
+  const ambientLight = new THREE.AmbientLight(0xfff8f0, 1.2);
+  scene.add(ambientLight);
+
+  // luz principal de teto
+  const dirLight = new THREE.DirectionalLight(0xfff5e0, 2.0);
+  dirLight.position.set(4, 12, 6);
+  dirLight.castShadow = true;
+  dirLight.shadow.mapSize.width  = 2048;
+  dirLight.shadow.mapSize.height = 2048;
+  dirLight.shadow.camera.near   = 0.5;
+  dirLight.shadow.camera.far    = 40;
+  dirLight.shadow.camera.left   = -10;
+  dirLight.shadow.camera.right  =  10;
+  dirLight.shadow.camera.top    =  10;
+  dirLight.shadow.camera.bottom = -10;
+  dirLight.shadow.bias = -0.001;
+  scene.add(dirLight);
+
+  // luz de janela (luz do dia, lateral)
+  const sunLight = new THREE.DirectionalLight(0xddeeff, 1.0);
+  sunLight.position.set(-10, 8, 4);
+  scene.add(sunLight);
+
+  // preenchimento suave
+  const fillLight = new THREE.DirectionalLight(0xffffff, 0.4);
+  fillLight.position.set(0, -2, 6);
+  scene.add(fillLight);
+
+  // ─────────────────────────────────────────
+  //  5. CUBO — posicionado em cima da mesa
+  // ─────────────────────────────────────────
+  const cubeGeometry = new THREE.BoxGeometry(2, 2, 2);
+  const cubeMaterial = new THREE.MeshStandardMaterial({
+    color: 0xffdd00,
+    roughness: 0.4,
+    metalness: 0.1,
+  });
+
+  const cube = new THREE.Mesh(cubeGeometry, cubeMaterial);
+  cube.castShadow = true;
+  cube.receiveShadow = true;
+  cube.position.set(0, 2.38, 0);
+  scene.add(cube);
+
+  const wireGeo = new THREE.EdgesGeometry(cubeGeometry);
+  const wireMat = new THREE.LineBasicMaterial({
+    color: 0xaa8800,
+    transparent: true,
+    opacity: 0.5,
+  });
+  cube.add(new THREE.LineSegments(wireGeo, wireMat));
+
+  // ─────────────────────────────────────────
+  //  6. MESA ESTILO EAMES
+  //     Tampo de vidro fino + pernas inclinadas
+  //     em madeira clara + varetas em X de metal
+  // ─────────────────────────────────────────
+
+  // --- TAMPO DE VIDRO ---
+  const glassMat = new THREE.MeshPhysicalMaterial({
+    color: 0xd0eeff,
+    transmission: 0.92,
+    transparent: true,
+    opacity: 0.18,
+    roughness: 0.0,
+    metalness: 0.0,
+    reflectivity: 0.9,
+
+    side: THREE.DoubleSide,
+    depthWrite: false,
+  });
+
+  // borda do vidro (leve tom esverdeado, como vidro real)
+  const glassEdgeMat = new THREE.MeshPhysicalMaterial({
+    color: 0x88ccaa,
+    transmission: 0.7,
+    transparent: true,
+    opacity: 0.5,
+    roughness: 0.05,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
+  });
+
+  const tabletopGeo = new THREE.BoxGeometry(6.0, 0.08, 3.8);
+  const tabletop = new THREE.Mesh(tabletopGeo, [
+    glassEdgeMat, glassEdgeMat, // laterais X
+    glassMat,     glassMat,     // topo / base
+    glassEdgeMat, glassEdgeMat, // laterais Z
+  ]);
+  tabletop.position.set(0, 1.25, 0);
+  tabletop.castShadow = false;
+  tabletop.receiveShadow = true;
+  scene.add(tabletop);
+
+  // --- MADEIRA DAS PERNAS (clara, tom bege/natural) ---
+  function makeLegWoodTex() {
+    const c = document.createElement('canvas');
+    c.width = 128; c.height = 512;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#d4a96a';
+    ctx.fillRect(0, 0, 128, 512);
+    for (let i = 0; i < 60; i++) {
+      const x = Math.random() * 128;
+      const a = 0.04 + Math.random() * 0.12;
+      ctx.fillStyle = `rgba(80,40,0,${a})`;
+      ctx.fillRect(x, 0, 1 + Math.random() * 3, 512);
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(1, 2);
+    return t;
+  }
+
+  const legMat = new THREE.MeshStandardMaterial({
+    map: makeLegWoodTex(),
+    roughness: 0.65,
+    metalness: 0.0,
+    color: 0xd4a96a,
+  });
+
+  // Pernas inclinadas estilo Eames (cilíndricas, abertas para fora)
+  // A inclinação parte do centro superior e abre para os cantos inferiores
+  const legRadius = 0.055;
+  const legSegs   = 10;
+
+  // top attachment points (próximos ao centro, sob o tampo)
+  const topAttach = [
+    [ 1.8,  1.22,  1.3],
+    [-1.8,  1.22,  1.3],
+    [ 1.8,  1.22, -1.3],
+    [-1.8,  1.22, -1.3],
+  ];
+  // bottom foot positions (abertas — mais afastadas)
+  const botFoot = [
+    [ 2.7, -1.1,  2.0],
+    [-2.7, -1.1,  2.0],
+    [ 2.7, -1.1, -2.0],
+    [-2.7, -1.1, -2.0],
+  ];
+
+  topAttach.forEach((top, i) => {
+    const bot = botFoot[i];
+
+    const start = new THREE.Vector3(...top);
+    const end   = new THREE.Vector3(...bot);
+    const dir   = new THREE.Vector3().subVectors(end, start);
+    const len   = dir.length();
+
+    const legGeo = new THREE.CylinderGeometry(legRadius, legRadius * 1.3, len, legSegs);
+    const leg    = new THREE.Mesh(legGeo, legMat);
+
+    // posição = ponto médio
+    leg.position.copy(start).addScaledVector(dir.normalize(), len / 2);
+
+    // orientar o cilindro na direção do vetor
+    const axis = new THREE.Vector3(0, 1, 0);
+    leg.quaternion.setFromUnitVectors(axis, dir);
+
+    leg.castShadow = true;
+    leg.receiveShadow = true;
+    scene.add(leg);
+  });
+
+  // --- VARETAS METÁLICAS EM X (entre as pernas) ---
+  const rodMat = new THREE.MeshStandardMaterial({
+    color: 0x222222,
+    roughness: 0.4,
+    metalness: 0.8,
+  });
+  const rodRadius = 0.018;
+
+  // Conecta pernas diagonalmente em X (frente-trás e lado-lado)
+  const rodPairs = [
+    // X frontal (esquerda-frente → direita-frente, via centro)
+    [[-2.7, -0.5, 2.0], [ 2.7, -0.5, 2.0]],  // travessa frontal
+    [[-2.7, -0.5,-2.0], [ 2.7, -0.5,-2.0]],  // travessa traseira
+    // X diagonal (formam o X cruzado)
+    [[-2.7, -0.5, 2.0], [ 2.7, -0.5,-2.0]],
+    [[ 2.7, -0.5, 2.0], [-2.7, -0.5,-2.0]],
+    // varetas laterais
+    [[-2.7, -0.5, 2.0], [-2.7, -0.5,-2.0]],
+    [[ 2.7, -0.5, 2.0], [ 2.7, -0.5,-2.0]],
+  ];
+
+  rodPairs.forEach(([a, b]) => {
+    const start = new THREE.Vector3(...a);
+    const end   = new THREE.Vector3(...b);
+    const dir   = new THREE.Vector3().subVectors(end, start);
+    const len   = dir.length();
+
+    const geo = new THREE.CylinderGeometry(rodRadius, rodRadius, len, 6);
+    const rod = new THREE.Mesh(geo, rodMat);
+
+    rod.position.copy(start).addScaledVector(dir.clone().normalize(), len / 2);
+    rod.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), dir.normalize());
+    rod.castShadow = true;
+    scene.add(rod);
+  });
+
+  // ─────────────────────────────────────────
+  //  6.5 LUMINÁRIA DE TETO
+  // ─────────────────────────────────────────
+
+  // Cúpula da luminária (hemisférica, virada para baixo)
+  const shadeMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.3,
+    metalness: 0.6,
+    side: THREE.DoubleSide,
+  });
+  const shadeGeo = new THREE.SphereGeometry(0.35, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2);
+  const shade = new THREE.Mesh(shadeGeo, shadeMat);
+  shade.rotation.x = Math.PI; // virada para baixo
+  shade.position.set(4, 13.6, 6); // alinhada com a dirLight principal
+  shade.castShadow = true;
+  scene.add(shade);
+
+  // Aro da borda da cúpula
+  const rimGeo = new THREE.TorusGeometry(0.35, 0.018, 12, 48);
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0xcccccc, metalness: 0.8, roughness: 0.2 });
+  const rim = new THREE.Mesh(rimGeo, rimMat);
+  rim.position.set(4, 13.6, 6);
+  rim.rotation.x = Math.PI / 2;
+  scene.add(rim);
+
+  // Cabo que conecta ao teto
+  const cordGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.4, 8);
+  const cordMat = new THREE.MeshStandardMaterial({ color: 0x333333, roughness: 0.8 });
+  const cord = new THREE.Mesh(cordGeo, cordMat);
+  cord.position.set(4, 13.97, 6);
+  scene.add(cord);
+
+  // Disco de fixação no teto
+  const mountGeo = new THREE.CylinderGeometry(0.12, 0.12, 0.04, 20);
+  const mount = new THREE.Mesh(mountGeo, rimMat);
+  mount.position.set(4, 14.17, 6);
+  scene.add(mount);
+
+  // Brilho interno (emissão simulando lâmpada acesa)
+  const bulbGeo = new THREE.SphereGeometry(0.1, 16, 16);
+  const bulbMat = new THREE.MeshStandardMaterial({
+    color: 0xffffcc,
+    emissive: 0xffffaa,
+    emissiveIntensity: 2.5,
+    roughness: 1.0,
+  });
+  const bulb = new THREE.Mesh(bulbGeo, bulbMat);
+  bulb.position.set(4, 13.55, 6);
+  scene.add(bulb);
+
+  // ─────────────────────────────────────────
+  //  7. AMBIENTE DA SALA CLARA
+  // ─────────────────────────────────────────
+
+  // Chão claro (parquet claro)
+  function makeFloorTex() {
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 512;
+    const ctx = c.getContext('2d');
+    const boards = 10;
+    const bh = 512 / boards;
+    for (let i = 0; i < boards; i++) {
+      const v = 200 + Math.floor(Math.random() * 25);
+      ctx.fillStyle = `rgb(${v},${Math.floor(v*0.78)},${Math.floor(v*0.52)})`;
+      ctx.fillRect(0, i * bh + 1, 512, bh - 2);
+      for (let j = 0; j < 30; j++) {
+        ctx.fillStyle = `rgba(0,0,0,${Math.random()*0.07})`;
+        ctx.fillRect(Math.random()*512, i*bh, 1+Math.random()*3, bh);
+      }
+    }
+    const t = new THREE.CanvasTexture(c);
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.repeat.set(6, 6);
+    return t;
+  }
+
+  const floorMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(40, 40),
+    new THREE.MeshStandardMaterial({ map: makeFloorTex(), roughness: 0.6 })
+  );
+  floorMesh.rotation.x = -Math.PI / 2;
+  floorMesh.position.y = -1.1;
+  floorMesh.receiveShadow = true;
+  scene.add(floorMesh);
+
+  // Parede traseira clara
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0xf5f0e8, roughness: 0.95 });
+  const wallBack = new THREE.Mesh(new THREE.PlaneGeometry(40, 20), wallMat);
+  wallBack.position.set(0, 8, -9);
+  wallBack.receiveShadow = true;
+  scene.add(wallBack);
+
+  // parede lateral esquerda
+  const wallLeft = new THREE.Mesh(new THREE.PlaneGeometry(40, 20), wallMat);
+  wallLeft.rotation.y = Math.PI / 2;
+  wallLeft.position.set(-12, 8, 0);
+  wallLeft.receiveShadow = true;
+  scene.add(wallLeft);
+
+  // parede lateral direita
+  const wallRight = new THREE.Mesh(new THREE.PlaneGeometry(40, 20), wallMat);
+  wallRight.rotation.y = -Math.PI / 2;
+  wallRight.position.set(12, 8, 0);
+  wallRight.receiveShadow = true;
+  scene.add(wallRight);
+
+  // parede frontal (atrás da câmera — fecha a sala)
+  const wallFront = new THREE.Mesh(new THREE.PlaneGeometry(40, 20), wallMat);
+  wallFront.rotation.y = Math.PI;
+  wallFront.position.set(0, 8, 12);
+  wallFront.receiveShadow = true;
+  scene.add(wallFront);
+
+  const ceilMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(40, 40),
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1.0 })
+  );
+  ceilMesh.rotation.x = Math.PI / 2;
+  ceilMesh.position.y = 14;
+  scene.add(ceilMesh);
+
+  // ─────────────────────────────────────────
+  //  8. CONTROLES DE ÓRBITA
+  // ─────────────────────────────────────────
+  const controls = {
+    isRotating: false,
+    lastX: 0,
+    lastY: 0,
+    spherical: {
+      radius: Math.sqrt(4*4 + 4*4 + 7*7),
+      theta: Math.atan2(4, 7),
+      phi: Math.acos(4 / Math.sqrt(4*4 + 4*4 + 7*7)),
+    },
+    target: new THREE.Vector3(0, 1.5, 0),
+  };
+
+  function updateCamera() {
+    const { radius, theta, phi } = controls.spherical;
+    const sinPhi = Math.sin(phi);
+    camera.position.set(
+      controls.target.x + radius * sinPhi * Math.sin(theta),
+      controls.target.y + radius * Math.cos(phi),
+      controls.target.z + radius * sinPhi * Math.cos(theta)
+    );
+    camera.lookAt(controls.target);
+  }
+
+  renderer.domElement.addEventListener('mousedown', (e) => {
+    if (e.button === 0) controls.isRotating = true;
+    controls.lastX = e.clientX;
+    controls.lastY = e.clientY;
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    const dx = e.clientX - controls.lastX;
+    const dy = e.clientY - controls.lastY;
+    controls.lastX = e.clientX;
+    controls.lastY = e.clientY;
+
+    if (controls.isRotating) {
+      controls.spherical.theta -= dx * 0.008;
+      controls.spherical.phi   -= dy * 0.008;
+      controls.spherical.phi = Math.max(0.05, Math.min(Math.PI - 0.05, controls.spherical.phi));
+      updateCamera();
+    }
+
+  });
+
+  window.addEventListener('mouseup', () => {
+    controls.isRotating = false;
+  });
+
+  renderer.domElement.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    controls.spherical.radius += e.deltaY * 0.008;
+    controls.spherical.radius = Math.max(1.5, Math.min(20, controls.spherical.radius));
+    updateCamera();
+  }, { passive: false });
+
+
+
+  // WASD — mover câmera (pan)
+  const keys = {};
+  window.addEventListener('keydown', (e) => { keys[e.key.toLowerCase()] = true; });
+  window.addEventListener('keyup',   (e) => { keys[e.key.toLowerCase()] = false; });
+
+  function applyWASD() {
+    const panSpeed = controls.spherical.radius * 0.012;
+    const right = new THREE.Vector3();
+    right.crossVectors(camera.getWorldDirection(new THREE.Vector3()), camera.up).normalize();
+    const forward = new THREE.Vector3();
+    forward.crossVectors(right, camera.up).normalize();
+
+    if (keys['w']) controls.target.addScaledVector(forward, -panSpeed);
+    if (keys['s']) controls.target.addScaledVector(forward,  panSpeed);
+    if (keys['a']) controls.target.addScaledVector(right,   -panSpeed);
+    if (keys['d']) controls.target.addScaledVector(right,    panSpeed);
+
+    if (keys['w'] || keys['s'] || keys['a'] || keys['d']) updateCamera();
+  }
+
+  // ─────────────────────────────────────────
+  //  9. RESPONSIVIDADE
+  // ─────────────────────────────────────────
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  });
+
+  // ─────────────────────────────────────────
+  //  10. LOOP DE ANIMAÇÃO
+  // ─────────────────────────────────────────
+  const clock = new THREE.Clock();
+
+  function animate() {
+    requestAnimationFrame(animate);
+    const t = clock.getElapsedTime();
+    applyWASD();
+    wireMat.opacity = 0.35 + 0.2 * Math.sin(t * 1.5);
+    renderer.render(scene, camera);
+  }
+
+  updateCamera();
+
+  setTimeout(() => {
+    document.getElementById('loading').classList.add('hidden');
+    animate();
+  }, 600);
+</script>
+</body>
+</html>
