@@ -26,9 +26,9 @@ A estrutura segue os três pilares de qualquer cena Three.js:
 
 ```bash
 # Clone o repositório
-git clone https://github.com/seu-usuario/threejs-cube.git
+git clone https://github.com/Lucas-Patricio/projeto-cubo.git
 
-cd threejs-cube
+cd projeto-cubo
 
 # Abra o arquivo no navegador
 open index.html        # macOS
